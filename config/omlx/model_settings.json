@@ -2,7 +2,7 @@
   "version": 4,
   "models": {
     "Muse-Glimmer-1.5-30B-QAD-INT4-MLX-4bit": {
-      "max_context_window": 65536,
+      "max_context_window": 524288,
       "max_tokens": 16384,
       "temperature": 1.0,
       "top_p": 0.95,

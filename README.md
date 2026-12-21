@@ -59,8 +59,15 @@ bb scripts/install.bb service   # optional: install and start a login LaunchAgen
 The Pi step requires an existing models.json. It backs up the file before
 adding the provider and refuses to replace a different provider. If a config
 generator removes the entry, rerun the Pi step. The provider fragment lives
-in `config/pi-omlx.json`. Keep Pi auto-compaction enabled; the usual 16,384
-reserved and 20,000 recent tokens work with Glimmer's 65,536-token window.
+in `config/pi-omlx.json`. For an existing registration, update just the
+Glimmer model's `contextWindow` to 524288 in `~/.pi/agent/models.json`
+and reselect the model in Pi. Reload the oMLX backend when idle with
+`scripts/model.sh unload`; the next request starts it with the new window.
+
+Glimmer's 512K (524,288-token) window is a limit, not a guarantee that a
+full prompt fits in memory. The output limit remains 16,384 tokens. With
+Pi auto-compaction enabled and 16,384 tokens reserved, compaction starts
+above 507,904 context tokens. Use `/compact` earlier if prefill gets slow.
 
 With Glimmer selected, use Pi's `/thinking` or Shift+Tab to choose `low`,
 `medium`, `high` or `xhigh`. For faster replies, save `low` for this model
@@ -93,10 +100,13 @@ If migrating from the old optional Qwen-only LaunchAgent, boot out
 - Sampling 1.0 / 0.95 / 64, default `reasoning_effort: low` (overridable
   per request), 16,384 output limit, one request,
   BF16 KV, balanced memory guard, 512 MB hot cache and 20 GB SSD prefix cache.
-  On a 48 GB Mac, oMLX subtracts the RAM cache reservation from the dynamic
-  prefill budget. Keeping it small lets Pi reuse longer prefixes from SSD
-  while leaving the memory guard on. If pressure persists, unload idle models
-  or free RAM in other apps before retrying. Keep prefix caches private.
+  oMLX subtracts the hot cache reservation from the dynamic prefill budget.
+  Matching prompt prefixes reuse KV blocks from RAM and SSD. Only blocks saved
+  to `.runtime/omlx/cache/` survive a backend restart. Keep this directory
+  private. Prefix caching does not offload active inference memory or increase
+  the window. Check `Prefix cache restore`
+  in `logs/omlx.log`: `cached` counts reused tokens, `suffix` the new prefill.
+  `SSD prefetch` shows disk reads. The dashboard cache counters are for Splash.
 - Check `logs/omlx.log` after a nontrivial request: look for the exact draft
   path, `kind=dflash2 block=8 adaptive=True`, and nonzero `cycles` and
   `accept` in the MTP completion log. A successful HTTP response alone

@@ -311,10 +311,12 @@ class LifecycleTests(unittest.TestCase):
 
 
 class ConfigurationTests(unittest.TestCase):
-    def test_pi_offers_native_glimmer_thinking_levels(self):
+    def test_pi_glimmer_context_and_thinking_levels(self):
         config = json.loads((supervisor.ROOT / "config/pi-omlx.json").read_text())
         model = config["omlx"]["models"][0]
         self.assertEqual(supervisor.GLIMMER_ID, model["id"])
+        self.assertEqual(524_288, model["contextWindow"])
+        self.assertEqual(16_384, model["maxTokens"])
         self.assertTrue(model["reasoning"])
         self.assertTrue(model["compat"]["supportsReasoningEffort"])
         self.assertEqual("openai", model["compat"]["thinkingFormat"])
@@ -355,7 +357,8 @@ class ConfigurationTests(unittest.TestCase):
             self.assertIs(False, model["turboquant_kv_enabled"])
             self.assertEqual(8, model["dflash_block_size"])
             self.assertEqual("adaptive", model["dflash_verify_mode"])
-            self.assertEqual(65536, model["max_context_window"])
+            self.assertEqual(524_288, model["max_context_window"])
+            self.assertEqual(16_384, model["max_tokens"])
             self.assertEqual("low", model["chat_template_kwargs"]["reasoning_effort"])
             self.assertNotIn("reasoning_effort", model.get("forced_ct_kwargs", []))
             self.assertEqual("1", cmd[cmd.index("--max-concurrent-requests") + 1])
