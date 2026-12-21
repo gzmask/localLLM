@@ -56,6 +56,140 @@ HOP_HEADERS = {
 MAX_REQUEST_BYTES = 128 * 1024 * 1024
 
 
+def _registered_tool_names(body):
+    """Function names offered in a chat-completions request, or None."""
+    try:
+        payload = json.loads(body)
+    except ValueError:
+        return None
+    tools = payload.get("tools") if isinstance(payload, dict) else None
+    if not isinstance(tools, list):
+        return None
+    names = {
+        tool["function"]["name"]
+        for tool in tools
+        if isinstance(tool, dict)
+        and isinstance(tool.get("function"), dict)
+        and isinstance(tool["function"].get("name"), str)
+    }
+    return names or None
+
+
+def normalize_tool_name(name, registered):
+    """Repair Glimmer ATEM calls that repeat the name as a namespace prefix.
+
+    The model occasionally emits ``<atem:invoke name="bash.bash">`` even
+    though only ``bash`` is registered. Exact matches always win; otherwise
+    the segment after the last dot is accepted when it is a registered tool.
+    """
+    if not isinstance(name, str) or name in registered:
+        return name
+    _, separator, tail = name.rpartition(".")
+    if separator and tail in registered:
+        log(f"normalized Glimmer tool name {name!r} -> {tail!r}")
+        return tail
+    return name
+
+
+def rewrite_tool_names(obj, registered):
+    """Normalize tool-call names in one completion payload; report changes."""
+    changed = False
+    choices = obj.get("choices") if isinstance(obj, dict) else None
+    for choice in choices or []:
+        if not isinstance(choice, dict):
+            continue
+        for key in ("delta", "message"):
+            part = choice.get(key)
+            calls = part.get("tool_calls") if isinstance(part, dict) else None
+            for call in calls or []:
+                function = call.get("function") if isinstance(call, dict) else None
+                if not isinstance(function, dict):
+                    continue
+                name = function.get("name")
+                fixed = normalize_tool_name(name, registered)
+                if fixed != name:
+                    function["name"] = fixed
+                    changed = True
+    return changed
+
+
+class ToolNameFilter:
+    """Rewrites namespaced Glimmer tool names inside a proxied response.
+
+    SSE mode line-buffers the stream so events split across chunks survive;
+    JSON mode buffers the whole body. Anything unparseable passes through
+    untouched, so the filter can never corrupt a response it does not know.
+    """
+
+    SSE = "sse"
+    JSON = "json"
+
+    def __init__(self, registered, mode):
+        self.registered = registered
+        self.mode = mode
+        self.buffer = b""
+
+    def feed(self, chunk):
+        self.buffer += chunk
+        if self.mode == self.JSON:
+            return b""
+        out = bytearray()
+        while True:
+            index = self.buffer.find(b"\n")
+            if index < 0:
+                break
+            line = self.buffer[:index]
+            self.buffer = self.buffer[index + 1 :]
+            out += self._rewrite_line(line) + b"\n"
+        return bytes(out)
+
+    def finish(self):
+        rest, self.buffer = self.buffer, b""
+        if self.mode == self.JSON:
+            if not rest.strip():
+                return b""
+            try:
+                payload = json.loads(rest)
+            except ValueError:
+                return rest
+            return (
+                json.dumps(payload, ensure_ascii=False).encode()
+                if rewrite_tool_names(payload, self.registered)
+                else rest
+            )
+        return self._rewrite_line(rest) if rest.strip() else b""
+
+    def _rewrite_line(self, line):
+        stripped = line.rstrip(b"\r")
+        if not stripped.startswith(b"data:"):
+            return line
+        data = stripped[len(b"data:") :].lstrip(b" ")
+        if not data or data == b"[DONE]":
+            return line
+        try:
+            payload = json.loads(data)
+        except ValueError:
+            return line
+        if not rewrite_tool_names(payload, self.registered):
+            return line
+        return b"data: " + json.dumps(payload, ensure_ascii=False).encode()
+
+
+def tool_name_filter(response, body):
+    """Build the filter for a Glimmer inference response, or None."""
+    registered = _registered_tool_names(body)
+    if not registered:
+        return None
+    if any(key.lower() == "content-encoding" for key, _ in response.getheaders()):
+        return None
+    content_type = (response.getheader("Content-Type") or "").lower()
+    if "text/event-stream" in content_type:
+        return ToolNameFilter(registered, ToolNameFilter.SSE)
+    if "application/json" in content_type:
+        return ToolNameFilter(registered, ToolNameFilter.JSON)
+    return None
+
+
 def log(message):
     print(time.strftime("%H:%M:%S"), message, flush=True)
 
@@ -489,12 +623,24 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_header("Content-Length", response.getheader("Content-Length"))
             self.end_headers()
             if has_body:
+                tool_filter = None
+                if getattr(self.backend, "name", None) == "glimmer":
+                    tool_filter = tool_name_filter(response, body)
                 while True:
                     chunk = response.read1(65536)
                     if not chunk:
                         break
+                    if tool_filter:
+                        chunk = tool_filter.feed(chunk)
+                        if not chunk:
+                            continue
                     self.wfile.write(b"%x\r\n" % len(chunk) + chunk + b"\r\n")
                     self.wfile.flush()
+                if tool_filter:
+                    tail = tool_filter.finish()
+                    if tail:
+                        self.wfile.write(b"%x\r\n" % len(tail) + tail + b"\r\n")
+                        self.wfile.flush()
                 self.wfile.write(b"0\r\n\r\n")
                 self.wfile.flush()
         finally:

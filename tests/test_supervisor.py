@@ -310,6 +310,65 @@ class LifecycleTests(unittest.TestCase):
                 thread.join()
 
 
+class ToolNameFilterTests(unittest.TestCase):
+    REGISTERED = frozenset({"bash", "read", "codemode"})
+
+    def test_duplicate_namespace_is_repaired(self):
+        self.assertEqual(
+            "bash", supervisor.normalize_tool_name("bash.bash", self.REGISTERED)
+        )
+
+    def test_other_namespace_prefix_is_repaired(self):
+        self.assertEqual(
+            "read", supervisor.normalize_tool_name("functions.read", self.REGISTERED)
+        )
+
+    def test_registered_dotted_name_wins(self):
+        registered = self.REGISTERED | {"mcp.x"}
+        self.assertEqual("mcp.x", supervisor.normalize_tool_name("mcp.x", registered))
+
+    def test_unknown_dotted_name_passes_through(self):
+        self.assertEqual("a.b", supervisor.normalize_tool_name("a.b", self.REGISTERED))
+
+    def test_plain_name_passes_through(self):
+        self.assertEqual(
+            "bash", supervisor.normalize_tool_name("bash", self.REGISTERED)
+        )
+
+    def test_sse_events_split_across_chunks(self):
+        filt = supervisor.ToolNameFilter(self.REGISTERED, supervisor.ToolNameFilter.SSE)
+        event = b'data: {"choices":[{"delta":{"tool_calls":[{"function":{"name":"read.read"}}]}}]}\n\n'
+        out = filt.feed(event[:17]) + filt.feed(event[17:]) + filt.finish()
+        payload = json.loads(out.strip()[len(b"data: ") :])
+        self.assertEqual(
+            "read", payload["choices"][0]["delta"]["tool_calls"][0]["function"]["name"]
+        )
+
+    def test_unchanged_lines_pass_through_verbatim(self):
+        stream = b'data:{"choices":[{"delta":{"content":"hi"}}]}\n\ndata: [DONE]\n\n'
+        filt = supervisor.ToolNameFilter(self.REGISTERED, supervisor.ToolNameFilter.SSE)
+        self.assertEqual(stream, filt.feed(stream) + filt.finish())
+
+    def test_json_mode_buffers_until_finish(self):
+        filt = supervisor.ToolNameFilter(
+            self.REGISTERED, supervisor.ToolNameFilter.JSON
+        )
+        body = b'{"choices":[{"message":{"tool_calls":[{"function":{"name":"codemode.codemode"}}]}}]}'
+        self.assertEqual(b"", filt.feed(body[:25]))
+        self.assertEqual(b"", filt.feed(body[25:]))
+        payload = json.loads(filt.finish())
+        self.assertEqual(
+            "codemode",
+            payload["choices"][0]["message"]["tool_calls"][0]["function"]["name"],
+        )
+
+    def test_registered_names_come_from_request_body(self):
+        body = json.dumps({"tools": [{"function": {"name": "bash"}}]}).encode()
+        self.assertEqual({"bash"}, supervisor._registered_tool_names(body))
+        self.assertIsNone(supervisor._registered_tool_names(b"{"))
+        self.assertIsNone(supervisor._registered_tool_names(b'{"tools":[]}'))
+
+
 class ConfigurationTests(unittest.TestCase):
     def test_pi_glimmer_context_and_thinking_levels(self):
         config = json.loads((supervisor.ROOT / "config/pi-omlx.json").read_text())
@@ -466,6 +525,36 @@ class SwitchingTests(unittest.TestCase):
             foreign.listen()
             self.assertEqual(502, self.open(0).status)
             self.assertIsNone(self.engines["qwen"].process)
+
+    def test_glimmer_namespaced_tool_names_are_normalized(self):
+        self.engines["glimmer"].command = lambda: [
+            sys.executable,
+            str(Path(__file__).with_name("fake_splash.py")),
+            "--port",
+            str(self.engines["glimmer"].port),
+            "--tool-call",
+            "bash.bash",
+        ]
+        body = json.dumps(
+            {
+                "model": supervisor.GLIMMER_ID,
+                "stream": True,
+                "tools": [{"type": "function", "function": {"name": "bash"}}],
+            }
+        ).encode()
+        raw = self.open(1, body=body).read()
+        self.assertNotIn(b"bash.bash", raw)
+        events = [
+            json.loads(line[len(b"data:") :].strip())
+            for line in raw.splitlines()
+            if line.startswith(b"data:") and line.rstrip() != b"data: [DONE]"
+        ]
+        calls = [
+            call
+            for event in events
+            for call in event["choices"][0]["delta"].get("tool_calls", [])
+        ]
+        self.assertEqual(["bash"], [call["function"]["name"] for call in calls])
 
 
 if __name__ == "__main__":
