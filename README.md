@@ -62,6 +62,11 @@ generator removes the entry, rerun the Pi step. The provider fragment lives
 in `config/pi-omlx.json`. Keep Pi auto-compaction enabled; the usual 16,384
 reserved and 20,000 recent tokens work with Glimmer's 65,536-token window.
 
+With Glimmer selected, use Pi's `/thinking` or Shift+Tab to choose `low`,
+`medium`, `high` or `xhigh`. For faster replies, save `low` for this model
+with Ctrl+S in `/thinking`; otherwise Pi may send its global default. For a
+single run use `--thinking low`. Glimmer has no native `off` mode.
+
 The LaunchAgent runs the supervisor in the foreground, starts on login,
 and restarts on abnormal exit. A normal stop stays stopped until the next
 start or login. To remove login startup before moving the checkout, stop the
@@ -85,7 +90,8 @@ If migrating from the old optional Qwen-only LaunchAgent, boot out
   together. `config/omlx/` is staged into the ignored `.runtime/omlx/`
   directory at each cold start. Do not omit model settings version 4:
   older versions discard explicit draft options on load.
-- Sampling 1.0 / 0.95 / 64, reasoning high, 16,384 output limit, one request,
+- Sampling 1.0 / 0.95 / 64, default `reasoning_effort: low` (overridable
+  per request), 16,384 output limit, one request,
   BF16 KV, balanced memory guard, 512 MB hot cache and 20 GB SSD prefix cache.
   On a 48 GB Mac, oMLX subtracts the RAM cache reservation from the dynamic
   prefill budget. Keeping it small lets Pi reuse longer prefixes from SSD

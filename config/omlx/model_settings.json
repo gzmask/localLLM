@@ -14,11 +14,8 @@
       "dflash_verify_mode": "adaptive",
       "turboquant_kv_enabled": false,
       "chat_template_kwargs": {
-        "reasoning_effort": "high"
+        "reasoning_effort": "low"
       },
-      "forced_ct_kwargs": [
-        "reasoning_effort"
-      ],
       "ttl_seconds": 600,
       "is_pinned": false
     },

@@ -311,6 +311,26 @@ class LifecycleTests(unittest.TestCase):
 
 
 class ConfigurationTests(unittest.TestCase):
+    def test_pi_offers_native_glimmer_thinking_levels(self):
+        config = json.loads((supervisor.ROOT / "config/pi-omlx.json").read_text())
+        model = config["omlx"]["models"][0]
+        self.assertEqual(supervisor.GLIMMER_ID, model["id"])
+        self.assertTrue(model["reasoning"])
+        self.assertTrue(model["compat"]["supportsReasoningEffort"])
+        self.assertEqual("openai", model["compat"]["thinkingFormat"])
+        self.assertEqual(
+            {
+                "off": None,
+                "minimal": None,
+                "low": "low",
+                "medium": "medium",
+                "high": "high",
+                "xhigh": "xhigh",
+                "max": None,
+            },
+            model["thinkingLevelMap"],
+        )
+
     def test_glimmer_settings_and_target_only_fallback(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -336,7 +356,8 @@ class ConfigurationTests(unittest.TestCase):
             self.assertEqual(8, model["dflash_block_size"])
             self.assertEqual("adaptive", model["dflash_verify_mode"])
             self.assertEqual(65536, model["max_context_window"])
-            self.assertEqual("high", model["chat_template_kwargs"]["reasoning_effort"])
+            self.assertEqual("low", model["chat_template_kwargs"]["reasoning_effort"])
+            self.assertNotIn("reasoning_effort", model.get("forced_ct_kwargs", []))
             self.assertEqual("1", cmd[cmd.index("--max-concurrent-requests") + 1])
             self.assertEqual("balanced", cmd[cmd.index("--memory-guard") + 1])
             self.assertEqual("512MB", cmd[cmd.index("--hot-cache-max-size") + 1])
