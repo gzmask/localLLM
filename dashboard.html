@@ -1,0 +1,978 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Splash Metrics Dashboard</title>
+<link rel="icon" href="data:,">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.5.0/dist/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg: #0d1117;
+    --surface: #161b22;
+    --surface2: #21262d;
+    --border: #30363d;
+    --text: #e6edf3;
+    --text-dim: #8b949e;
+    --accent: #58a6ff;
+    --green: #3fb950;
+    --red: #f85149;
+    --orange: #d29922;
+    --purple: #bc8cff;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    padding: 16px;
+    min-height: 100vh;
+  }
+
+  h1 {
+    font-size: 20px;
+    font-weight: 600;
+    margin-bottom: 4px;
+  }
+
+  .header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 16px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .header .meta {
+    font-size: 12px;
+    color: var(--text-dim);
+  }
+
+  .badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 12px;
+    font-size: 11px;
+    font-weight: 500;
+  }
+
+  .badge-green { background: rgba(63,185,80,0.15); color: var(--green); }
+  .badge-red { background: rgba(248,81,73,0.15); color: var(--red); }
+  .badge-orange { background: rgba(210,153,34,0.15); color: var(--orange); }
+
+  .btn {
+    padding: 4px 12px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--surface2);
+    color: var(--text);
+    font-size: 12px;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+
+  .btn:hover { background: var(--surface); }
+  .btn-danger { border-color: var(--red); color: var(--red); }
+  .btn-danger:hover { background: rgba(248,81,73,0.1); }
+
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px 16px;
+  }
+
+  .card-label {
+    font-size: 11px;
+    color: var(--text-dim);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin-bottom: 4px;
+  }
+
+  .card-value {
+    font-size: 22px;
+    font-weight: 600;
+  }
+
+  .card-value.small {
+    font-size: 16px;
+  }
+
+  .charts-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(420px, 1fr));
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+
+  .chart-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px;
+  }
+
+  .chart-card canvas {
+    width: 100% !important;
+    height: 220px !important;
+  }
+
+  .num { font-variant-numeric: tabular-nums; }
+  .text-dim { color: var(--text-dim); }
+
+  .section-title {
+    font-size: 14px;
+    font-weight: 600;
+    margin-bottom: 8px;
+  }
+
+  /* Status lanes: one colored segment per recorded poll */
+  .status-lane {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 14px;
+    margin-bottom: 12px;
+  }
+
+  .status-lane .lane-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 6px;
+    flex-wrap: wrap;
+  }
+
+  .lane-name {
+    font-size: 11px;
+    color: var(--text-dim);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+
+  .lane-strip {
+    display: flex;
+    gap: 2px;
+    height: 14px;
+    overflow: hidden;
+  }
+
+  .lane-seg {
+    flex: 1 1 0;
+    min-width: 2px;
+    border-radius: 2px;
+    background: var(--surface2);
+  }
+
+  .lane-seg.s-good { background: rgba(63,185,80,0.55); }
+  .lane-seg.s-warn { background: rgba(210,153,34,0.7); }
+  .lane-seg.s-bad { background: rgba(248,81,73,0.8); }
+  .lane-seg.s-unknown { background: var(--surface2); }
+
+  .lane-foot {
+    font-size: 11px;
+    color: var(--text-dim);
+    margin-top: 4px;
+  }
+
+  .server-down-overlay {
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(13,17,23,0.85);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 100;
+  }
+
+  .server-down-overlay.visible {
+    display: flex;
+  }
+
+  .server-down-box {
+    background: var(--surface);
+    border: 1px solid var(--red);
+    border-radius: 12px;
+    padding: 32px 48px;
+    text-align: center;
+    max-width: 420px;
+  }
+
+  .server-down-box h2 {
+    color: var(--red);
+    margin-bottom: 8px;
+  }
+
+  .server-down-box p {
+    color: var(--text-dim);
+    font-size: 14px;
+  }
+
+  .controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  /* Render errors are shown separately from fetch errors */
+  #renderErrorBanner {
+    display: none;
+    background: rgba(248,81,73,0.1);
+    border: 1px solid var(--red);
+    color: var(--red);
+    border-radius: 8px;
+    padding: 8px 12px;
+    font-size: 12px;
+    margin-bottom: 12px;
+    word-break: break-word;
+  }
+
+  #renderErrorBanner.visible { display: block; }
+</style>
+</head>
+<body>
+
+<div id="serverDownOverlay" class="server-down-overlay">
+  <div class="server-down-box">
+    <h2>Server Down</h2>
+    <p>Cannot reach Splash at <code>127.0.0.1:8766</code></p>
+    <p style="margin-top:8px;">Auto-retrying every 5 seconds...</p>
+  </div>
+</div>
+
+<div class="header">
+  <div>
+    <h1>Local LLM · Splash Metrics</h1>
+    <div id="engines" class="meta" aria-live="polite"></div>
+    <div class="meta" id="lastUpdate">Loading...</div>
+  </div>
+  <div class="controls">
+    <span id="statusBadge" class="badge badge-red">Checking...</span>
+    <button class="btn btn-danger" onclick="clearHistory()">Clear History</button>
+  </div>
+</div>
+
+<div id="renderErrorBanner"></div>
+
+<div id="summaryCards" class="grid"></div>
+<div id="serverCards" class="grid"></div>
+
+<div class="section-title" style="margin-bottom:8px;">Health Lanes</div>
+<div id="lanes"></div>
+
+<div class="section-title" style="margin-bottom:8px;">Time Series</div>
+<div id="chartsGrid" class="charts-grid"></div>
+
+<script>
+(function() {
+  'use strict';
+
+  // ---------------------------------------------------------------------------
+  // Config
+  // ---------------------------------------------------------------------------
+  // Same-origin monitoring is served by the unified lazy supervisor.
+  const METRICS_URL = '/metrics';
+  const STATUS_URL = '/status';
+  const MODELS_URL = '/v1/models';
+  const POLL_INTERVAL_MS = 5000;
+  const STORAGE_KEY = 'splash-dashboard-history-v1';
+  const MAX_HISTORY = 2000;
+  const CHART_POINTS = 240;   // points drawn per chart
+  const LANE_POINTS = 240;    // segments drawn per status lane
+
+  // Counters turned into per-interval deltas. A decrease in any of them means
+  // the server restarted, so the rate baseline is reset.
+  const COUNTER_NAMES = [
+    'splash_decode_output_tokens_total',
+    'splash_cache_prompt_tokens_total',
+    'splash_cache_reused_tokens_total',
+    'splash_cache_reused_disk_tokens_total',
+  ];
+
+  const PRESSURE_COLORS = { normal: 'good', warning: 'warn', critical: 'bad' };
+  const THERMAL_COLORS = { nominal: 'good', fair: 'warn', serious: 'bad', critical: 'bad' };
+
+  // ---------------------------------------------------------------------------
+  // State
+  // ---------------------------------------------------------------------------
+  let history = [];
+  let serverOnline = false;
+  let serverSleeping = false;
+  let glimmerState = 'sleeping';
+  let lastFetchError = '';
+  let lastRenderError = '';
+  let lastStatus = null;        // parsed /status JSON
+  let lastSample = null;        // gauges read off the latest /metrics scrape
+  let modelId = '';
+  let prevScrape = null;        // { time, counters } counter baseline for rates
+
+  const chartInstances = {};
+
+  // ---------------------------------------------------------------------------
+  // Prometheus text parser
+  // ---------------------------------------------------------------------------
+  // Parses "name{label="value",...} value [timestamp]" lines. Returns a flat
+  // list of samples; callers aggregate across label sets as needed.
+  function parsePrometheus(text) {
+    const samples = [];
+    for (const rawLine of text.split('\n')) {
+      const line = rawLine.trim();
+      if (!line || line.charCodeAt(0) === 35) continue; // skip blanks and '#' comments
+      const match = /^([a-zA-Z_:][a-zA-Z0-9_:]*)(?:\{([^}]*)\})?\s+([-+0-9.eEnNaAiItFf]+)/.exec(line);
+      if (!match) continue;
+      const labels = {};
+      if (match[2]) {
+        const labelRe = /([a-zA-Z_][a-zA-Z0-9_]*)="((?:[^"\\]|\\.)*)"/g;
+        let lm;
+        while ((lm = labelRe.exec(match[2])) !== null) {
+          labels[lm[1]] = lm[2].replace(/\\(.)/g, '$1');
+        }
+      }
+      const value = Number.parseFloat(match[3]);
+      if (Number.isFinite(value)) samples.push({ name: match[1], labels, value });
+    }
+    return samples;
+  }
+
+  function aggregateSamples(samples) {
+    const byName = new Map();
+    for (const s of samples) {
+      let group = byName.get(s.name);
+      if (!group) { group = []; byName.set(s.name, group); }
+      group.push(s);
+    }
+    return {
+      // Sum across label sets; null when the name is absent.
+      sum(name) {
+        const group = byName.get(name);
+        if (!group) return null;
+        let total = 0;
+        for (const s of group) total += s.value;
+        return total;
+      },
+      // First sample whose labels satisfy pred (for one-hot state gauges).
+      find(name, pred) {
+        const group = byName.get(name);
+        if (!group) return null;
+        for (const s of group) if (pred(s.labels)) return s;
+        return null;
+      },
+      oneHotState(name) {
+        const hit = this.find(name, () => true);
+        return hit ? hit.labels.state : null;
+      },
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Formatting helpers
+  // ---------------------------------------------------------------------------
+  function fmtStamp(unix, withSeconds) {
+    if (unix == null) return '-';
+    const d = new Date(unix * 1000);
+    const pad = (n) => String(n).padStart(2, '0');
+    let label = pad(d.getHours()) + ':' + pad(d.getMinutes());
+    if (withSeconds) label += ':' + pad(d.getSeconds());
+    // Always include the date so multi-day histories stay unambiguous.
+    return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + label;
+  }
+
+  function fmtBytes(b) {
+    if (b == null) return '-';
+    if (b >= 1e9) return (b / 1e9).toFixed(2) + ' GB';
+    if (b >= 1e6) return (b / 1e6).toFixed(1) + ' MB';
+    if (b >= 1e3) return (b / 1e3).toFixed(1) + ' KB';
+    return b + ' B';
+  }
+
+  function fmtNum(n, decimals) {
+    if (n == null) return '-';
+    return Number(n).toFixed(decimals != null ? decimals : 2);
+  }
+
+  function fmtTokens(n) {
+    if (n == null) return '-';
+    if (n >= 1000000) return (n / 1000000).toFixed(1) + 'M';
+    if (n >= 1000) return (n / 1000).toFixed(1) + 'k';
+    return String(n);
+  }
+
+  function fmtPct(ratio) {
+    return ratio == null ? '-' : (ratio * 100).toFixed(1) + '%';
+  }
+
+  function escapeHtml(str) {
+    const div = document.createElement('div');
+    div.textContent = str;
+    return div.innerHTML;
+  }
+
+  // ---------------------------------------------------------------------------
+  // LocalStorage helpers
+  // ---------------------------------------------------------------------------
+  function loadHistory() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) history = parsed;
+      }
+    } catch (e) {
+      history = [];
+    }
+  }
+
+  function saveHistory() {
+    if (history.length > MAX_HISTORY) {
+      history = history.slice(-MAX_HISTORY);
+    }
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(history));
+    } catch (e) {
+      history = history.slice(-Math.floor(MAX_HISTORY / 2));
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(history));
+      } catch (e2) {
+        // storage full, give up
+      }
+    }
+  }
+
+  window.clearHistory = function() {
+    history = [];
+    localStorage.removeItem(STORAGE_KEY);
+    safeRender();
+  };
+
+  // ---------------------------------------------------------------------------
+  // Chart data extraction
+  // ---------------------------------------------------------------------------
+  function getChartData(fields) {
+    const sorted = history.slice().sort((a, b) => a.t - b.t);
+    const points = sorted.slice(-CHART_POINTS);
+    const out = {
+      labels: points.map((p) => fmtStamp(p.t, false)),
+    };
+    for (const field of fields) {
+      out[field] = points.map(p => (typeof p[field] === 'number' ? p[field] : null));
+    }
+    return out;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Chart management
+  // ---------------------------------------------------------------------------
+  const baseScaleOptions = {
+    x: {
+      display: true,
+      ticks: { color: '#8b949e', maxTicksLimit: 10, maxRotation: 0 },
+      grid: { color: '#21262d' },
+    },
+  };
+
+  const chartDefs = [
+    {
+      id: 'chart-decode',
+      title: 'Decode tok/s (per interval)',
+      fields: ['decode_tps'],
+      datasets: [{ field: 'decode_tps', label: 'Decode tok/s', color: 'rgb(210, 153, 34)' }],
+    },
+    {
+      id: 'chart-hit-ratio',
+      title: 'Cache Token Hit Ratio (per interval)',
+      fields: ['hit_ratio'],
+      datasets: [{ field: 'hit_ratio', label: 'Hit ratio', color: 'rgb(63, 185, 80)', format: pct => fmtPct(pct) }],
+      yTickFormat: v => (v * 100).toFixed(0) + '%',
+    },
+    {
+      id: 'chart-tokens',
+      title: 'Prompt / Reused Tokens per Interval',
+      fields: ['prompt_tokens', 'reused_tokens'],
+      datasets: [
+        { field: 'prompt_tokens', label: 'Prompt tokens', color: 'rgb(88, 166, 255)' },
+        { field: 'reused_tokens', label: 'Reused tokens', color: 'rgb(188, 140, 255)' },
+      ],
+    },
+    {
+      id: 'chart-disk',
+      title: 'SSD Cache: Used vs Limit',
+      fields: ['disk_used'],
+      datasets: [{ field: 'disk_used', label: 'Used', color: 'rgb(88, 166, 255)' }],
+      limitDataset: { label: 'Limit', color: 'rgb(248, 81, 73)' },
+      yBytes: true,
+    },
+  ];
+
+  function makeTooltip(datasetFormats) {
+    return {
+      backgroundColor: '#21262d',
+      titleColor: '#e6edf3',
+      bodyColor: '#e6edf3',
+      borderColor: '#30363d',
+      borderWidth: 1,
+      callbacks: {
+        label: function(ctx) {
+          const v = ctx.parsed.y;
+          if (v == null) return ctx.dataset.label + ': -';
+          const fmt = datasetFormats && datasetFormats[ctx.datasetIndex];
+          return ctx.dataset.label + ': ' + (fmt ? fmt(v) : fmtNum(v, 2));
+        },
+      },
+    };
+  }
+
+  function initCharts() {
+    const grid = document.getElementById('chartsGrid');
+
+    let html = '';
+    for (const def of chartDefs) {
+      html += '<div class="chart-card">';
+      html += '<div class="card-label" style="margin-bottom:8px;">' + escapeHtml(def.title) + '</div>';
+      html += '<canvas id="' + def.id + '"></canvas>';
+      html += '</div>';
+    }
+    grid.innerHTML = html;
+
+    for (const def of chartDefs) {
+      const canvas = document.getElementById(def.id);
+      if (!canvas) continue;
+
+      const data = getChartData(def.fields);
+      const datasets = def.datasets.map(ds => ({
+        label: ds.label,
+        data: data[ds.field],
+        borderColor: ds.color,
+        backgroundColor: ds.color.replace(')', ', 0.1)').replace('rgb(', 'rgba('),
+        borderWidth: 2,
+        pointRadius: 2,
+        pointHoverRadius: 4,
+        tension: 0.1,
+        spanGaps: true,
+      }));
+      if (def.limitDataset) {
+        const limit = lastSample ? lastSample.disk_limit : null;
+        datasets.push({
+          label: def.limitDataset.label,
+          data: data.labels.map(() => limit),
+          borderColor: def.limitDataset.color,
+          borderWidth: 1.5,
+          borderDash: [6, 4],
+          pointRadius: 0,
+          stepped: true,
+        });
+      }
+
+      const datasetFormats = {};
+      for (let i = 0; i < def.datasets.length; i++) {
+        if (def.datasets[i].format) datasetFormats[i] = def.datasets[i].format;
+      }
+
+      chartInstances[def.id] = new Chart(canvas, {
+        type: 'line',
+        data: { labels: data.labels, datasets },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: 'index', intersect: false },
+          scales: {
+            x: baseScaleOptions.x,
+            y: {
+              display: true,
+              beginAtZero: true,
+              ticks: {
+                color: '#8b949e',
+                callback: def.yBytes
+                  ? function(v) { return fmtBytes(v); }
+                  : (def.yTickFormat || null),
+              },
+              grid: { color: '#21262d' },
+            },
+          },
+          plugins: {
+            legend: { display: def.datasets.length > 1 || !!def.limitDataset },
+            tooltip: makeTooltip(datasetFormats),
+          },
+        },
+      });
+    }
+  }
+
+  function updateCharts() {
+    for (const def of chartDefs) {
+      const chart = chartInstances[def.id];
+      if (!chart) continue;
+
+      const data = getChartData(def.fields);
+      chart.data.labels = data.labels;
+      for (let i = 0; i < def.datasets.length; i++) {
+        chart.data.datasets[i].data = data[def.datasets[i].field];
+      }
+      if (def.limitDataset && chart.data.datasets.length > def.datasets.length) {
+        const limit = lastSample ? lastSample.disk_limit : null;
+        chart.data.datasets[chart.data.datasets.length - 1].data =
+          data.labels.map(() => limit);
+      }
+      chart.update('none');
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Rendering
+  // ---------------------------------------------------------------------------
+  function render() {
+    renderStatus();
+    renderSummaryCards();
+    renderServerCards();
+    renderLanes();
+    updateCharts();
+  }
+
+  function safeRender() {
+    try {
+      render();
+      lastRenderError = '';
+    } catch (err) {
+      // Render failures must not be confused with fetch failures.
+      lastRenderError = (err && err.message) || String(err);
+    }
+    renderErrorBanner();
+  }
+
+  function renderErrorBanner() {
+    const banner = document.getElementById('renderErrorBanner');
+    if (!banner) return;
+    if (lastRenderError) {
+      banner.classList.add('visible');
+      banner.textContent = 'Render error (data fetch is unaffected): ' + lastRenderError;
+    } else {
+      banner.classList.remove('visible');
+      banner.textContent = '';
+    }
+  }
+
+  function renderStatus() {
+    const badge = document.getElementById('statusBadge');
+    const overlay = document.getElementById('serverDownOverlay');
+
+    if (serverOnline) {
+      badge.className = 'badge badge-green';
+      badge.textContent = 'Online';
+      overlay.classList.remove('visible');
+    } else if (serverSleeping) {
+      badge.className = glimmerState === 'ready' ? 'badge badge-green' : 'badge badge-orange';
+      badge.textContent = glimmerState === 'sleeping' ? 'Qwen Sleeping' : 'Glimmer · ' + glimmerState;
+      overlay.classList.remove('visible');
+    } else {
+      badge.className = 'badge badge-red';
+      badge.textContent = 'Server Down';
+      overlay.classList.add('visible');
+    }
+
+    const lu = document.getElementById('lastUpdate');
+    let text = serverSleeping
+      ? 'Qwen metrics paused. Send a Qwen request in Pi or chat to resume.'
+      : 'Last update: ' + (serverOnline ? new Date().toLocaleTimeString() : 'failed');
+    if (lastFetchError) text += ' - fetch: ' + lastFetchError;
+    if (lastRenderError) text += ' - render: ' + lastRenderError;
+    lu.textContent = text;
+  }
+
+  function cardHtml(label, value, opts) {
+    opts = opts || {};
+    let html = '<div class="card"' + (opts.title ? ' title="' + escapeHtml(opts.title) + '"' : '') + '>';
+    html += '<div class="card-label">' + escapeHtml(label) + '</div>';
+    html += '<div class="card-value' + (opts.small ? ' small' : '') + '"' +
+      (opts.style ? ' style="' + opts.style + '"' : '') + '>' + escapeHtml(String(value)) + '</div>';
+    if (opts.sub) html += '<div class="card-label" style="margin:4px 0 0;text-transform:none;">' + escapeHtml(opts.sub) + '</div>';
+    html += '</div>';
+    return html;
+  }
+
+  function stateStyle(state, kind) {
+    const level = kind === 'thermal' ? (THERMAL_COLORS[state] || 'unknown') : (PRESSURE_COLORS[state] || 'unknown');
+    if (level === 'good') return 'color: var(--green);';
+    if (level === 'warn') return 'color: var(--orange);';
+    if (level === 'bad') return 'color: var(--red);';
+    return '';
+  }
+
+  function renderSummaryCards() {
+    const container = document.getElementById('summaryCards');
+    const st = lastStatus || {};
+    const adm = st.admission || {};
+    const s = lastSample || {};
+
+    const cards = [];
+    cards.push(cardHtml('Ready', st.ready === true ? 'Yes' : (st.ready === false ? 'No' : '-'),
+      { style: st.ready ? 'color: var(--green);' : 'color: var(--red);' }));
+    cards.push(cardHtml('Model', modelId || '-', { small: true }));
+    cards.push(cardHtml('Memory Pressure', st.memory_pressure || '-', { style: stateStyle(st.memory_pressure, 'pressure') }));
+    cards.push(cardHtml('Thermal State', st.thermal_state || '-', { style: stateStyle(st.thermal_state, 'thermal') }));
+    cards.push(cardHtml('Admission Waiting', adm.waiting != null ? String(adm.waiting) : '-',
+      { sub: 'memory: ' + (adm.waiting_memory != null ? adm.waiting_memory : '-') +
+             ' · concurrency: ' + (adm.waiting_concurrency != null ? adm.waiting_concurrency : '-') }));
+
+    const plan = (st.memory_plan || {});
+    const modelMem = ((plan.model || {}).memory || {});
+    const weightsBytes = modelMem.target_weights_bytes != null ? modelMem.target_weights_bytes : null;
+    cards.push(cardHtml('Model Weights', fmtBytes(weightsBytes),
+      { sub: modelMem.draft_weights_bytes != null ? 'draft: ' + fmtBytes(modelMem.draft_weights_bytes) : '' }));
+
+    const gpuCurrent = (st.memory_actual || {}).current_bytes != null ? st.memory_actual.current_bytes : null;
+    const gpuMax = (plan.device || {}).recommended_max_working_set_bytes != null
+      ? plan.device.recommended_max_working_set_bytes : null;
+    cards.push(cardHtml('GPU Working Set', fmtBytes(gpuCurrent),
+      { sub: 'recommended max: ' + fmtBytes(gpuMax) }));
+
+    cards.push(cardHtml('SSD Cache Used / Limit',
+      (fmtBytes(s.disk_used) ) + ' / ' + fmtBytes(s.disk_limit)));
+
+    const promptTotal = s.cache_prompt_total;
+    const reusedTotal = s.cache_reused_total;
+    const cumRatio = (promptTotal != null && promptTotal > 0 && reusedTotal != null)
+      ? reusedTotal / promptTotal : null;
+    cards.push(cardHtml('Cumulative Cache Hit Ratio', fmtPct(cumRatio),
+      { sub: fmtTokens(reusedTotal) + ' reused of ' + fmtTokens(promptTotal) + ' prompt tokens' }));
+
+    container.innerHTML = cards.join('');
+  }
+
+  function renderServerCards() {
+    const container = document.getElementById('serverCards');
+    const st = lastStatus || {};
+    const inst = st.instance || {};
+    const reqs = st.requests || {};
+
+    const cards = [];
+    cards.push(cardHtml('Instance PID', inst.pid != null ? String(inst.pid) : '-', { small: true }));
+    cards.push(cardHtml('Uptime', inst.started_at != null ? fmtDuration(Date.now() / 1000 - inst.started_at) : '-', { small: true }));
+    cards.push(cardHtml('Requests (done / failed)',
+      (reqs.completed != null ? reqs.completed : '-') + ' / ' + (reqs.failed != null ? reqs.failed : '-'), { small: true }));
+    cards.push(cardHtml('Active Requests',
+      Array.isArray(st.active_requests) ? String(st.active_requests.length) : '-', { small: true }));
+
+    container.innerHTML = cards.join('');
+  }
+
+  function fmtDuration(sec) {
+    if (sec == null || !isFinite(sec)) return '-';
+    const s = Math.max(0, Math.floor(sec));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const s2 = s % 60;
+    if (h > 0) return h + 'h ' + m + 'm ' + s2 + 's';
+    if (m > 0) return m + 'm ' + s2 + 's';
+    return s2 + 's';
+  }
+
+  function laneHtml(title, state, colors, points) {
+    const recent = points.slice(-LANE_POINTS);
+    let segs = '';
+    for (const p of recent) {
+      const level = colors[p[1]] || 'unknown';
+      const tip = fmtStamp(p[0], true) + ' — ' + (p[1] || 'unknown');
+      segs += '<div class="lane-seg s-' + level + '" title="' + escapeHtml(tip) + '"></div>';
+    }
+    if (recent.length === 0) {
+      segs = '<div class="lane-seg s-unknown" title="no data yet"></div>';
+    }
+    let html = '<div class="status-lane">';
+    html += '<div class="lane-head"><span class="lane-name">' + escapeHtml(title) + '</span>';
+    html += '<span class="badge ' + (colors[state] === 'good' ? 'badge-green' :
+                                     colors[state] === 'warn' ? 'badge-orange' :
+                                     colors[state] === 'bad' ? 'badge-red' : 'badge-red') + '">' +
+            escapeHtml(state || 'unknown') + '</span></div>';
+    html += '<div class="lane-strip">' + segs + '</div>';
+    html += '<div class="lane-foot">last ' + recent.length + ' polls</div>';
+    html += '</div>';
+    return html;
+  }
+
+  function renderLanes() {
+    const container = document.getElementById('lanes');
+    const pressurePoints = history.map(p => [p.t, p.pressure]).filter(p => p[1]);
+    const thermalPoints = history.map(p => [p.t, p.thermal]).filter(p => p[1]);
+    const st = lastStatus || {};
+    container.innerHTML =
+      laneHtml('Memory Pressure', st.memory_pressure, PRESSURE_COLORS, pressurePoints) +
+      laneHtml('Thermal State', st.thermal_state, THERMAL_COLORS, thermalPoints);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Scrape processing
+  // ---------------------------------------------------------------------------
+  function onScrape(metricsText, statusJson, nowSec) {
+    const agg = aggregateSamples(parsePrometheus(metricsText));
+
+    const counters = {};
+    for (const name of COUNTER_NAMES) {
+      const v = agg.sum(name);
+      if (v != null) counters[name] = v;
+    }
+
+    // Rates per interval from counter deltas. A counter going backwards means
+    // the server restarted: reset the baseline and emit no rates this interval.
+    let rates = null;
+    if (prevScrape) {
+      const dt = nowSec - prevScrape.time;
+      let restarted = false;
+      for (const name of COUNTER_NAMES) {
+        const cur = counters[name];
+        const prev = prevScrape.counters[name];
+        if (cur != null && prev != null && cur < prev) { restarted = true; break; }
+      }
+      if (!restarted && dt > 0) {
+        const delta = (name) => {
+          const cur = counters[name], prev = prevScrape.counters[name];
+          return (cur != null && prev != null) ? Math.max(0, cur - prev) : null;
+        };
+        const outTokens = delta('splash_decode_output_tokens_total');
+        const promptTokens = delta('splash_cache_prompt_tokens_total');
+        const reusedMem = delta('splash_cache_reused_tokens_total');
+        const reusedDisk = delta('splash_cache_reused_disk_tokens_total');
+        const reused = (reusedMem != null || reusedDisk != null)
+          ? (reusedMem || 0) + (reusedDisk || 0) : null;
+        rates = {
+          decode_tps: outTokens != null ? outTokens / dt : null,
+          prompt_tokens: promptTokens,
+          reused_tokens: reused,
+          hit_ratio: (promptTokens != null && promptTokens > 0 && reused != null)
+            ? reused / promptTokens : null,
+        };
+      }
+    }
+    prevScrape = { time: nowSec, counters };
+
+    const sample = {
+      disk_used: agg.sum('splash_disk_used_bytes'),
+      disk_limit: agg.sum('splash_disk_limit_bytes'),
+      cache_prompt_total: agg.sum('splash_cache_prompt_tokens_total'),
+      cache_reused_total: (agg.sum('splash_cache_reused_tokens_total') || 0) +
+                          (agg.sum('splash_cache_reused_disk_tokens_total') || 0),
+    };
+    lastSample = sample;
+    lastStatus = statusJson;
+
+    const point = {
+      t: nowSec,
+      decode_tps: rates ? rates.decode_tps : null,
+      hit_ratio: rates ? rates.hit_ratio : null,
+      prompt_tokens: rates ? rates.prompt_tokens : null,
+      reused_tokens: rates ? rates.reused_tokens : null,
+      disk_used: sample.disk_used,
+      pressure: statusJson.memory_pressure || agg.oneHotState('splash_memory_pressure'),
+      thermal: statusJson.thermal_state || agg.oneHotState('splash_thermal_state'),
+    };
+    history.push(point);
+    if (history.length > MAX_HISTORY) history = history.slice(-MAX_HISTORY);
+    saveHistory();
+  }
+
+  async function fetchModelId() {
+    try {
+      const resp = await fetch(MODELS_URL, { cache: 'no-store' });
+      if (!resp.ok) return;
+      const data = await resp.json();
+      const list = Array.isArray(data.data) ? data.data : (Array.isArray(data.models) ? data.models : []);
+      if (list.length > 0 && list[0].id) modelId = list[0].id;
+    } catch (e) {
+      // keep the previous model id
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Polling
+  // ---------------------------------------------------------------------------
+  async function poll() {
+    try {
+      const [metricsResp, statusResp, healthResp] = await Promise.all([
+        fetch(METRICS_URL, { cache: 'no-store' }),
+        fetch(STATUS_URL, { cache: 'no-store' }),
+        fetch('/health', { cache: 'no-store' }),
+      ]);
+      const { backends } = await healthResp.json();
+      glimmerState = backends.glimmer.state;
+      document.getElementById('engines').textContent = Object.entries(backends)
+        .map(([name, info]) => name + ': ' + info.state + ' (' + info.active + ' active)')
+        .join('   ·   ');
+      if (statusResp.status === 503) {
+        const sleeping = await statusResp.clone().json();
+        if (sleeping.state === 'sleeping') {
+          serverOnline = false;
+          serverSleeping = true;
+          lastFetchError = '';
+          prevScrape = null; // do not compute rates across an idle restart
+          safeRender();
+          return;
+        }
+      }
+      if (!metricsResp.ok) throw new Error('/metrics HTTP ' + metricsResp.status);
+      if (!statusResp.ok) throw new Error('/status HTTP ' + statusResp.status);
+      const [metricsText, statusJson] = await Promise.all([
+        metricsResp.text(),
+        statusResp.json(),
+      ]);
+
+      serverOnline = true;
+      serverSleeping = false;
+      lastFetchError = '';
+      onScrape(metricsText, statusJson, Date.now() / 1000);
+      fetchModelId(); // fire-and-forget; updates the Model card when it lands
+    } catch (err) {
+      serverOnline = false;
+      serverSleeping = false;
+      lastFetchError = (err && err.message) || 'Unknown error';
+    }
+    safeRender();
+  }
+
+  function startPolling() {
+    poll();
+    setInterval(poll, POLL_INTERVAL_MS);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Boot
+  // ---------------------------------------------------------------------------
+  function boot() {
+    loadHistory();
+    if (typeof Chart !== 'undefined') initCharts();
+    safeRender();
+    fetchModelId();
+    startPolling();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', boot);
+  } else {
+    boot();
+  }
+
+  // Expose for debugging
+  window.__dashboard = {
+    get history() { return history; },
+    get serverOnline() { return serverOnline; },
+    get lastFetchError() { return lastFetchError; },
+    get lastRenderError() { return lastRenderError; },
+    refresh: poll,
+  };
+
+})();
+</script>
+</body>
+</html>

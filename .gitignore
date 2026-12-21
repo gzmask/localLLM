@@ -1,0 +1,21 @@
+# Python venv
+.venv/
+.venv-omlx/
+.runtime/
+__pycache__/
+.ruff_cache/
+
+# Model weights and large data (config only)
+models/**/*.safetensors
+models/omlx/
+models/**/*.npz
+models/**/*.gguf
+models/**/*.bin
+models/**/*.pt
+models/**/.cache/
+
+# Runtime logs / tool caches
+logs/
+.playwright-mcp/
+
+.DS_Store

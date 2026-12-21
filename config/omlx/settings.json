@@ -1,0 +1,13 @@
+{
+  "version": "1.0",
+  "server": {
+    "cors_origins": []
+  },
+  "huggingface": {
+    "hf_cache_enabled": false
+  },
+  "model": {
+    "hide_helper_models": true,
+    "model_fallback": false
+  }
+}

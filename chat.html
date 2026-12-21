@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Qwen local chat</title>
+  <link rel="icon" href="data:,">
+  <style>
+    body { font: 16px system-ui; padding: 2rem; background: #111827; color: #f9fafb; }
+    main { max-width: 52rem; margin: auto; }
+    textarea, select, button { font: inherit; border-radius: .5rem; padding: .65rem; }
+    textarea { width: 100%; min-height: 7rem; box-sizing: border-box; }
+    select, button { background: #1f2937; color: inherit; cursor: pointer; }
+    #log { border: 1px solid #4b5563; border-radius: .5rem; padding: 1rem; margin: 1rem 0; }
+    .message { white-space: pre-wrap; margin-bottom: 1rem; }
+    .user { color: #93c5fd; }
+    .assistant { color: #a7f3d0; }
+    .error { color: #fca5a5; }
+    details { color: #9ca3af; }
+    details pre { white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Local chat</h1>
+  <label>Model
+    <select id="model">
+      <option value="mlx-community/Qwen4-35B-A3B-oQ6e-mtp">Qwen4 35B · Splash</option>
+      <option value="Muse-Glimmer-1.5-30B-QAD-INT4-MLX-4bit">Glimmer 1.5 · oMLX</option>
+    </select>
+  </label>
+  <p>Sending a message loads the model. Opening this page does not. Idle models stop automatically.</p>
+  <div id="log" aria-live="polite"></div>
+  <form id="chat-form">
+    <textarea id="prompt" aria-label="Message" placeholder="Ask something…" required></textarea>
+    <button type="submit">Send</button>
+    <button type="button" id="clear">New conversation</button>
+  </form>
+</main>
+<script>
+'use strict';
+const model = document.querySelector('#model');
+function chatRequest(messages) {
+  return { model: model.value, stream: true, max_tokens: 8192, messages };
+}
+const form = document.querySelector('#chat-form');
+const prompt = document.querySelector('#prompt');
+const log = document.querySelector('#log');
+const sendButton = form.querySelector('[type="submit"]');
+const clearButton = document.querySelector('#clear');
+const messages = [];
+
+// A network chunk may end anywhere, including in UTF-8 or SSE JSON. Keep the
+// incomplete line until the next read, rather than parsing each chunk alone.
+async function readEvents(reader, onEvent) {
+  const decoder = new TextDecoder();
+  let pending = '';
+  while (true) {
+    const { value, done } = await reader.read();
+    pending += decoder.decode(value, { stream: !done });
+    const lines = pending.split('\n');
+    pending = lines.pop();
+    if (done && pending) lines.push(pending);
+    for (const line of lines) {
+      if (!line.startsWith('data:')) continue;
+      const data = line.slice(5).trim();
+      if (data === '[DONE]') return;
+      if (data) onEvent(JSON.parse(data));
+    }
+    if (done) return;
+  }
+}
+
+function append(role, text) {
+  const row = document.createElement('div');
+  row.className = 'message ' + role;
+  row.textContent = role + ': ' + text;
+  log.append(row);
+  return row;
+}
+
+async function send() {
+  const text = prompt.value.trim();
+  if (!text || sendButton.disabled) return;
+  append('user', text);
+  prompt.value = '';
+  model.disabled = sendButton.disabled = clearButton.disabled = true;
+  const row = append('assistant', 'Loading / generating…');
+  const reasoning = document.createElement('details');
+  const label = document.createElement('summary');
+  label.textContent = 'Reasoning';
+  const thinking = document.createElement('pre');
+  reasoning.append(label, thinking);
+  row.after(reasoning);
+  let content = '';
+  const nextMessages = [...messages, { role: 'user', content: text }];
+  try {
+    // Same-origin API, so ports can be configured without changing this page.
+    const response = await fetch('/v1/chat/completions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(chatRequest(nextMessages)),
+    });
+    if (!response.ok || !response.body) throw new Error(await response.text() || response.statusText);
+    const reader = response.body.getReader();
+    try {
+      await readEvents(reader, (event) => {
+        if (event.error) throw new Error(event.error.message || JSON.stringify(event.error));
+        const delta = event.choices?.[0]?.delta || {};
+        content += delta.content || '';
+        thinking.textContent += delta.reasoning_content || delta.reasoning || '';
+        row.textContent = 'assistant: ' + (content || (thinking.textContent ? 'Thinking…' : 'Generating…'));
+      });
+    } finally {
+      await reader.cancel();
+    }
+    row.textContent = 'assistant: ' + (content || '[No final answer; see reasoning]');
+    messages.push(...nextMessages.slice(messages.length), { role: 'assistant', content });
+  } catch (error) {
+    row.className = 'message error';
+    row.textContent = 'Error: ' + error.message;
+  } finally {
+    if (!thinking.textContent) reasoning.remove();
+    model.disabled = sendButton.disabled = clearButton.disabled = false;
+    prompt.focus();
+  }
+}
+
+form.addEventListener('submit', (event) => { event.preventDefault(); send(); });
+prompt.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+    event.preventDefault();
+    send();
+  }
+});
+function reset() { messages.length = 0; log.replaceChildren(); }
+clearButton.addEventListener('click', reset);
+model.addEventListener('change', reset);
+</script>
+</body>
+</html>
